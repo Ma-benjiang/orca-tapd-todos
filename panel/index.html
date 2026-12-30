@@ -7,128 +7,213 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header class="bar spread">
-      <h1>TAPD 待办</h1>
-      <button id="settings-button" type="button" class="quiet" hidden>连接设置</button>
+    <header id="topbar" class="topbar">
+      <div class="topbar-left">
+        <button id="topbar-back" type="button" class="icon-btn quiet" hidden aria-label="返回">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div class="topbar-title-group">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1 id="topbar-title">TAPD 待办</h1>
+          <span id="topbar-count" class="count-badge" hidden></span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="refresh-todos" type="button" class="icon-btn quiet" hidden title="刷新待办" aria-label="刷新待办">
+          <svg class="icon-spin-target" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+        <button id="external" type="button" class="icon-btn quiet" hidden title="在 TAPD 打开" aria-label="在 TAPD 打开">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+        </button>
+        <button id="settings-button" type="button" class="icon-btn quiet" hidden title="连接设置" aria-label="连接设置">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
     </header>
-    <div id="notice" role="status" aria-live="polite"></div>
+
     <main id="panel" aria-busy="true">
-      <section id="connection" class="stack" aria-labelledby="connection-title" hidden>
-        <div class="stack compact">
-          <div class="bar spread">
-            <h2 id="connection-title">连接 TAPD</h2>
-            <span id="connection-status" class="connection-status"></span>
+      <section id="connection" class="stack connection-view" aria-labelledby="connection-title" hidden>
+        <div class="connection-hero">
+          <div class="connection-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="4"/><path d="m9 12 2 2 4-4"/></svg>
           </div>
-          <p id="account" class="muted" hidden></p>
+          <div class="stack micro grow">
+            <div class="bar spread">
+              <h2 id="connection-title">连接 TAPD</h2>
+              <span id="connection-status" class="connection-status"></span>
+            </div>
+            <p id="account" class="muted" hidden></p>
+          </div>
         </div>
         <form id="connect-form" class="stack connection-card">
           <div class="stack compact">
             <div class="bar spread">
-              <label for="connection-token">个人访问令牌</label>
+              <label for="connection-token" class="field-label">个人访问令牌</label>
               <a
                 id="get-token"
                 class="connection-link"
                 href="https://www.tapd.cn/personal_settings/index?tab=personal_token"
-                >获取令牌 <span aria-hidden="true">↗</span></a
+                >前往获取 <span aria-hidden="true">↗</span></a
               >
             </div>
             <p id="token-help" class="muted">
-              登录 TAPD 后，在「我的设置 → 个人访问令牌」创建令牌。令牌只显示一次，请复制并粘贴到下方。
+              登录 TAPD 后，在「我的设置 → 个人访问令牌」生成并复制令牌粘贴到下方。
             </p>
-            <input
-              id="connection-token"
-              name="token"
-              type="password"
-              required
-              maxlength="2048"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              aria-describedby="token-help token-storage"
-            />
-            <p id="token-storage" class="muted">Orca 会在本机加密保存令牌。</p>
+            <div class="token-input-wrap">
+              <input
+                id="connection-token"
+                name="token"
+                type="password"
+                required
+                maxlength="2048"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-describedby="token-help token-storage"
+              />
+              <button id="toggle-token-visibility" type="button" class="icon-btn quiet token-eye" title="显示/隐藏令牌" aria-label="显示/隐藏令牌">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <p id="token-storage" class="muted micro-hint">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              令牌由 Orca 本机加密存储，仅用于访问 api.tapd.cn。
+            </p>
           </div>
           <div class="bar">
-            <button class="primary" type="submit">验证并保存</button>
+            <button class="primary grow" type="submit">验证并保存</button>
             <button id="connection-back" type="button" class="quiet" hidden>返回</button>
           </div>
         </form>
-        <button id="disconnect" type="button" class="quiet" hidden>断开连接</button>
+        <button id="disconnect" type="button" class="quiet danger-btn" hidden>断开连接</button>
       </section>
 
-      <section id="todos" class="stack" aria-labelledby="todos-title" hidden>
-        <div class="bar spread">
-          <h2 id="todos-title" class="grow">我的待办</h2>
-          <button id="refresh-todos" type="button" class="quiet">刷新待办</button>
+      <section id="todos" class="stack todos-view" aria-label="我的待办" hidden>
+        <div class="toolbar-surface stack compact">
+          <div class="search-field">
+            <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input
+              id="todo-search"
+              type="search"
+              placeholder="搜索标题、项目或 ID…"
+              aria-label="搜索待办"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+          <div id="todo-type-chips" class="chip-strip" role="tablist" aria-label="按类型筛选"></div>
+          <div id="todo-filters" class="select-strip">
+            <label class="compact-select">
+              <select id="todo-project" aria-label="待办项目">
+                <option value="">全部项目</option>
+              </select>
+            </label>
+            <label class="compact-select">
+              <select id="todo-time" aria-label="待办更新时间">
+                <option value="">全部时间</option>
+                <option value="current-year">今年更新</option>
+              </select>
+            </label>
+            <label class="compact-select">
+              <select id="todo-sort" aria-label="待办排序">
+                <option value="due">按预计结束</option>
+                <option value="updated">按最近更新</option>
+              </select>
+            </label>
+          </div>
         </div>
-        <div id="todo-filters" class="bar">
-          <select id="todo-project" class="grow" aria-label="待办项目">
-            <option value="">全部项目</option>
-          </select>
-          <select id="todo-type" class="grow" aria-label="待办类型">
-            <option value="">全部类型</option>
-          </select>
-          <select id="todo-time" class="grow" aria-label="待办更新时间">
-            <option value="">全部时间</option>
-            <option value="current-year">今年更新</option>
-          </select>
-          <select id="todo-sort" class="grow" aria-label="待办排序">
-            <option value="due">预计结束</option>
-            <option value="updated">最近更新</option>
-          </select>
+
+        <div id="todo-status-bar" class="status-strip" hidden>
+          <span id="todo-summary" class="muted" role="status"></span>
+          <div id="todo-progress-track" class="progress-track" hidden>
+            <div id="todo-progress-fill" class="progress-fill"></div>
+          </div>
         </div>
-        <p id="todo-summary" class="muted" role="status"></p>
-        <div id="todo-results" class="result-box"></div>
-        <p id="todo-empty" class="muted" hidden>没有符合条件的待办。</p>
-        <button id="more-todos" type="button" hidden>显示更多</button>
+
+        <div id="todo-skeleton" class="stack compact" hidden aria-hidden="true">
+          <div class="skeleton-card"><span class="sk sk-meta"></span><span class="sk sk-title"></span><span class="sk sk-sub"></span></div>
+          <div class="skeleton-card"><span class="sk sk-meta"></span><span class="sk sk-title"></span><span class="sk sk-sub"></span></div>
+          <div class="skeleton-card"><span class="sk sk-meta"></span><span class="sk sk-title"></span><span class="sk sk-sub"></span></div>
+        </div>
+
+        <div id="todo-results" class="todo-list"></div>
+
+        <div id="todo-empty" class="empty-state" hidden>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+          <p id="todo-empty-text">没有符合条件的待办</p>
+          <button id="todo-reset-filters" type="button" class="quiet compact-btn" hidden>清除筛选</button>
+        </div>
+
+        <button id="more-todos" type="button" class="load-more-btn" hidden>加载更多</button>
       </section>
 
-      <section id="detail" class="stack" aria-labelledby="item-title" hidden>
-        <div class="bar spread">
-          <button id="detail-back" type="button" class="quiet">← 我的待办</button>
-          <button id="external" type="button" class="quiet">在 TAPD 打开 ↗</button>
-        </div>
-        <div class="stack compact">
-          <p id="item-reference" class="muted"></p>
-          <div class="bar object-id-row">
-            <span class="muted">对象 ID</span>
-            <code id="item-object-id" class="object-id"></code>
-            <button id="copy-object-id" type="button" class="quiet copy-button">复制</button>
+      <section id="detail" class="stack detail-view" aria-labelledby="item-title" hidden>
+        <div class="detail-hero stack compact">
+          <div class="bar spread detail-crumb-row">
+            <p id="item-reference" class="muted detail-crumb"></p>
+            <button id="detail-back" type="button" class="quiet crumb-back" hidden>← 返回</button>
           </div>
           <h2 id="item-title"></h2>
-          <div id="item-badges" class="bar"></div>
+          <div class="bar detail-chips-row">
+            <div id="item-badges" class="bar"></div>
+            <div class="object-id-chip" title="点击复制对象 ID">
+              <code id="item-object-id" class="object-id"></code>
+              <button id="copy-object-id" type="button" class="copy-button" aria-label="复制对象 ID">
+                <svg class="copy-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span id="copy-object-id-text">复制</span>
+              </button>
+            </div>
+          </div>
         </div>
+
         <form id="status-form" class="stack status-picker" hidden>
+          <div class="bar spread">
+            <span class="section-label">流转状态</span>
+            <button id="status-close-x" type="button" class="icon-btn quiet small-icon-btn" aria-label="关闭状态流转">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
           <div id="status-pills" class="stack status-pills" role="radiogroup" aria-label="目标状态"></div>
           <div id="status-extra-fields" class="stack status-extra-fields" hidden></div>
-          <div class="bar">
-            <button id="status-submit" type="submit" class="primary" disabled>确认流转</button>
+          <div class="bar status-footer">
+            <button id="status-submit" type="submit" class="primary grow" disabled>确认流转</button>
             <button id="status-cancel" type="button" class="quiet">取消</button>
           </div>
         </form>
-        <section class="stack separator" aria-labelledby="metadata-title">
-          <h3 id="metadata-title">属性</h3>
+
+        <section class="detail-card stack compact" aria-labelledby="metadata-title">
+          <h3 id="metadata-title" class="section-label">属性</h3>
           <dl id="item-metadata" class="detail-properties"></dl>
-          <div id="item-labels" class="bar" hidden></div>
+          <div id="item-labels" class="bar detail-labels" hidden></div>
         </section>
-        <section class="stack separator" aria-labelledby="description-title">
-          <h3 id="description-title">描述</h3>
+
+        <section class="detail-section stack compact" aria-labelledby="description-title">
+          <h3 id="description-title" class="section-label">描述</h3>
           <div id="item-description" class="detail-content"></div>
         </section>
-        <section id="related-tasks" class="stack separator" aria-labelledby="related-tasks-title" hidden>
-          <h3 id="related-tasks-title">关联任务</h3>
-          <div id="related-task-results" class="result-box"></div>
+
+        <section id="related-tasks" class="detail-section stack compact" aria-labelledby="related-tasks-title" hidden>
+          <div class="bar spread">
+            <h3 id="related-tasks-title" class="section-label">关联任务</h3>
+            <span id="related-task-count" class="count-badge" hidden></span>
+          </div>
+          <div id="related-task-results" class="todo-list compact-list"></div>
           <p id="related-task-status" class="muted" role="status" hidden></p>
-          <button id="more-related-tasks" type="button" hidden>加载更多任务</button>
+          <button id="more-related-tasks" type="button" class="load-more-btn" hidden>加载更多任务</button>
         </section>
-        <section id="comments-section" class="stack separator">
-          <h3>评论</h3>
-          <div id="comments" class="stack"></div>
-          <button id="more-comments" type="button" hidden>加载更多评论</button>
+
+        <section id="comments-section" class="detail-section stack compact">
+          <div class="bar spread">
+            <h3 class="section-label">评论</h3>
+            <span id="comments-count" class="count-badge" hidden></span>
+          </div>
+          <div id="comments" class="stack compact"></div>
+          <button id="more-comments" type="button" class="load-more-btn" hidden>加载更多评论</button>
         </section>
       </section>
-
     </main>
+
+    <div id="notice" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="panel.mjs"></script>
   </body>
 </html>

@@ -21,12 +21,17 @@ test('TAPD todo pages preserve project, category and board item identity across 
     assert.equal(url.origin, 'https://api.tapd.cn')
     assert.equal(options.headers.Authorization, 'Bearer fixture-token')
     const query = url.searchParams
-    if (url.pathname !== '/workspaces/user_participant_projects') {
+    if (!['/workspaces/user_participant_projects', '/users/info'].includes(url.pathname)) {
       assert.equal(query.get('workspace_id'), projectId)
     }
     let data
     switch (url.pathname) {
+      case '/users/info':
+        data = { id: '19', nick: 'test', current_company_id: '53749080' }
+        break
       case '/workspaces/user_participant_projects':
+        assert.equal(query.get('nick'), 'test')
+        assert.equal(query.get('company_id'), '53749080')
         data = [{ Workspace: { id: projectId, name: 'Test project' } }]
         break
       case '/user_oauth/get_user_todo_story':

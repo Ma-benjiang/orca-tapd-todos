@@ -182,11 +182,12 @@ export const tapdTodoListQuerySchema = z.object({
   refresh: z.boolean().optional()
 })
 
-type Session = { id: string; author: string; token: string }
+type Session = { id: string; author: string; token: string; companyId?: string }
 type TodoPage = Extract<Awaited<ReturnType<typeof listTapdTodoPage>>, { ok: true }>
 type Todo = TodoPage['value']['items'][number] & { project: TapdProject; kind: TodoKind }
 type Scan = {
   accountId: string
+  projects: TapdProject[]
   items: Map<string, Todo>
   failures: Set<string>
   finished: number
@@ -199,13 +200,14 @@ export function createTapdTodoList() {
   let current: Scan | null = null
 
   async function collect(state: Scan, session: Session) {
-    const result = await listTapdProjects(session.author, session.token)
+    const result = await listTapdProjects(session.author, session.token, session.companyId)
     if (current !== state) return
     if (!result.ok) {
       state.error = result
       return
     }
     const projects = result.value.sort((a, b) => a.name.localeCompare(b.name))
+    state.projects = projects
     state.total = projects.length
     const kinds = tapdWorkItemKindSchema.options
     const jobs = projects.flatMap((project) => kinds.map((kind) => ({ project, kind })))
@@ -243,6 +245,7 @@ export function createTapdTodoList() {
       if (!current || current.accountId !== session.id || query.refresh) {
         const state: Scan = {
           accountId: session.id,
+          projects: [],
           items: new Map(),
           failures: new Set(),
           finished: 0,
@@ -270,11 +273,21 @@ export function createTapdTodoList() {
           a.kind.localeCompare(b.kind)
       })
       const offset = (query.page - 1) * PANEL_PAGE_SIZE
+      const typeCounts: Record<string, number> = {}
+      for (const item of items) {
+        if ((!query.projectId || item.project.id === query.projectId) &&
+            (!yearPrefix || normalizedDate(item.modified).startsWith(yearPrefix))) {
+          typeCounts[item.typeLabel] = (typeCounts[item.typeLabel] ?? 0) + 1
+        }
+      }
       return {
         ok: true as const,
         value: {
           items: visible.slice(offset, offset + PANEL_PAGE_SIZE),
+          projects: current.projects,
           count: visible.length,
+          totalCount: Object.values(typeCounts).reduce((sum, n) => sum + n, 0),
+          typeCounts,
           types: [...new Set(items.map((item) => item.typeLabel))],
           progress: { loading: current.loading, finished: current.finished, total: current.total },
           failures: query.projectId ? Number(current.failures.has(query.projectId)) : current.failures.size,

@@ -19799,7 +19799,16 @@ var tapdStatusCommentSchema = string2().max(2e4).optional();
 // worker/tapd/tapd-api.ts
 var API = "https://api.tapd.cn/";
 var envelopeSchema = object({ status: number2(), data: unknown() });
-function errorCode(status) {
+function tapdInfo(body) {
+  return body && typeof body === "object" && "info" in body && typeof body.info === "string" ? body.info : "";
+}
+function isInvalidAccessToken(status, info) {
+  return status === 401 || /access token provided is invalid/i.test(info);
+}
+function errorCode(status, info = "") {
+  if (isInvalidAccessToken(status, info)) {
+    return { ok: false, code: "credentials" };
+  }
   switch (status) {
     case 401:
       return { ok: false, code: "credentials" };
@@ -19818,6 +19827,13 @@ function errorCode(status) {
       return { ok: false, code: "unavailable" };
   }
 }
+async function readJson(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
 async function tapdRequest(path, params, token, method) {
   const url2 = new URL(path, API);
   if (method === "GET") {
@@ -19831,14 +19847,16 @@ async function tapdRequest(path, params, token, method) {
       redirect: "error",
       signal: AbortSignal.timeout(12e3)
     });
+    const body = await readJson(response);
+    const info = tapdInfo(body);
     if (!response.ok) {
-      return errorCode(response.status);
+      return errorCode(response.status, info);
     }
-    const result = envelopeSchema.safeParse(await response.json());
+    const result = envelopeSchema.safeParse(body);
     if (!result.success) {
       return { ok: false, code: "invalid" };
     }
-    return result.data.status === 1 ? { ok: true, value: result.data.data } : errorCode(result.data.status);
+    return result.data.status === 1 ? { ok: true, value: result.data.data } : errorCode(result.data.status, info);
   } catch {
     return { ok: false, code: "unavailable" };
   }
@@ -20048,7 +20066,15 @@ function createTapdImagePreview() {
 var WEB = "https://www.tapd.cn/";
 var PAGE_SIZE2 = 30;
 var tapdProjectId = union([tapdTaskIdSchema, number2().int().positive().max(Number.MAX_SAFE_INTEGER)]);
-var identitySchema = object({ id: tapdTaskIdSchema, nick: string2().trim().min(1).max(200) });
+var identitySchema = object({
+  id: tapdTaskIdSchema,
+  nick: string2().trim().min(1).max(200),
+  current_company_id: tapdProjectId.nullish().catch(void 0)
+}).transform(({ id, nick, current_company_id }) => ({
+  id,
+  nick,
+  ...current_company_id != null ? { companyId: String(current_company_id) } : {}
+}));
 var namedEntitySchema = object({
   id: tapdProjectId,
   name: string2().trim().min(1).max(4e3)
@@ -20089,12 +20115,20 @@ async function identifyTapdConnection(token) {
   const user = identitySchema.safeParse(result.value);
   return user.success ? { ok: true, value: user.data } : { ok: false, code: "invalid" };
 }
-async function listTapdProjects(nick, token) {
-  const result = await tapdGet(
-    "workspaces/user_participant_projects",
-    new URLSearchParams({ nick }),
-    token
-  );
+async function listTapdProjects(nick, token, companyId) {
+  let resolvedCompanyId = companyId;
+  if (!resolvedCompanyId) {
+    const identity = await identifyTapdConnection(token);
+    if (!identity.ok) {
+      return identity;
+    }
+    resolvedCompanyId = identity.value.companyId;
+  }
+  const params = new URLSearchParams({ nick });
+  if (resolvedCompanyId) {
+    params.set("company_id", resolvedCompanyId);
+  }
+  const result = await tapdGet("workspaces/user_participant_projects", params, token);
   if (!result.ok) {
     return result;
   }
@@ -21010,13 +21044,14 @@ var tapdTodoListQuerySchema = external_exports.object({
 function createTapdTodoList() {
   let current = null;
   async function collect(state, session) {
-    const result = await listTapdProjects(session.author, session.token);
+    const result = await listTapdProjects(session.author, session.token, session.companyId);
     if (current !== state) return;
     if (!result.ok) {
       state.error = result;
       return;
     }
     const projects = result.value.sort((a, b) => a.name.localeCompare(b.name));
+    state.projects = projects;
     state.total = projects.length;
     const kinds = tapdWorkItemKindSchema.options;
     const jobs = projects.flatMap((project2) => kinds.map((kind) => ({ project: project2, kind })));
@@ -21053,6 +21088,7 @@ function createTapdTodoList() {
       if (!current || current.accountId !== session.id || query.refresh) {
         const state = {
           accountId: session.id,
+          projects: [],
           items: /* @__PURE__ */ new Map(),
           failures: /* @__PURE__ */ new Set(),
           finished: 0,
@@ -21077,11 +21113,20 @@ function createTapdTodoList() {
         return (query.order === "due" ? deadline : 0) || b.modified.localeCompare(a.modified) || a.title.localeCompare(b.title) || a.project.id.localeCompare(b.project.id) || a.id.localeCompare(b.id) || a.kind.localeCompare(b.kind);
       });
       const offset = (query.page - 1) * PANEL_PAGE_SIZE;
+      const typeCounts = {};
+      for (const item of items) {
+        if ((!query.projectId || item.project.id === query.projectId) && (!yearPrefix || normalizedDate(item.modified).startsWith(yearPrefix))) {
+          typeCounts[item.typeLabel] = (typeCounts[item.typeLabel] ?? 0) + 1;
+        }
+      }
       return {
         ok: true,
         value: {
           items: visible.slice(offset, offset + PANEL_PAGE_SIZE),
+          projects: current.projects,
           count: visible.length,
+          totalCount: Object.values(typeCounts).reduce((sum, n) => sum + n, 0),
+          typeCounts,
           types: [...new Set(items.map((item) => item.typeLabel))],
           progress: { loading: current.loading, finished: current.finished, total: current.total },
           failures: query.projectId ? Number(current.failures.has(query.projectId)) : current.failures.size,
@@ -21130,7 +21175,8 @@ var tokenSchema = external_exports.string().trim().regex(/^[!-~]{1,2048}$/);
 var sessionSchema = external_exports.object({
   id: tapdTaskIdSchema,
   author: external_exports.string().min(1).max(200),
-  token: tokenSchema
+  token: tokenSchema,
+  companyId: tapdTaskIdSchema.optional()
 });
 var project = external_exports.object({ projectId: tapdTaskIdSchema });
 var task = project.extend({ kind: tapdTaskKindSchema, id: tapdTaskIdSchema });
@@ -21166,7 +21212,25 @@ function activate(orca) {
   }
   orca.panels.handle("connection", async () => {
     const session = await getSession();
-    return { account: session ? { id: session.id, name: session.author } : null };
+    if (!session) {
+      return { account: null };
+    }
+    const identity = await identifyTapdConnection(session.token);
+    if (!identity.ok) {
+      return identity.code === "credentials" || identity.code === "invalid" ? { account: null, stale: true } : { account: { id: session.id, name: session.author } };
+    }
+    if (identity.value.nick !== session.author || identity.value.id !== session.id || identity.value.companyId && identity.value.companyId !== session.companyId) {
+      await orca.secrets.set(
+        connectionKey,
+        JSON.stringify({
+          id: identity.value.id,
+          author: identity.value.nick,
+          token: session.token,
+          ...identity.value.companyId ? { companyId: identity.value.companyId } : {}
+        })
+      );
+    }
+    return { account: { id: identity.value.id, name: identity.value.nick } };
   });
   orca.panels.handle("connect", async (payload) => {
     const input2 = external_exports.object({ token: tokenSchema }).safeParse(payload);
@@ -21181,7 +21245,12 @@ function activate(orca) {
     const account = { id: identity.value.id, name: identity.value.nick };
     await orca.secrets.set(
       connectionKey,
-      JSON.stringify({ id: account.id, author: account.name, token })
+      JSON.stringify({
+        id: account.id,
+        author: account.name,
+        token,
+        ...identity.value.companyId ? { companyId: identity.value.companyId } : {}
+      })
     );
     imagePreview.clear();
     todos.clear();
@@ -21200,7 +21269,7 @@ function activate(orca) {
   withSession(
     "projects",
     external_exports.object({}),
-    async (_input, { author, token }) => listTapdProjects(author, token)
+    async (_input, { author, token, companyId }) => listTapdProjects(author, token, companyId)
   );
   withSession(
     "item",

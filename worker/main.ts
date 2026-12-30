@@ -32,7 +32,8 @@ const tokenSchema = z
 const sessionSchema = z.object({
   id: tapdTaskIdSchema,
   author: z.string().min(1).max(200),
-  token: tokenSchema
+  token: tokenSchema,
+  companyId: tapdTaskIdSchema.optional()
 })
 type Session = z.infer<typeof sessionSchema>
 const project = z.object({ projectId: tapdTaskIdSchema })
@@ -78,7 +79,31 @@ export default function activate(orca: PluginWorkerOrcaApi): void {
 
   orca.panels.handle('connection', async () => {
     const session = await getSession()
-    return { account: session ? { id: session.id, name: session.author } : null }
+    if (!session) {
+      return { account: null }
+    }
+    const identity = await identifyTapdConnection(session.token)
+    if (!identity.ok) {
+      return identity.code === 'credentials' || identity.code === 'invalid'
+        ? { account: null, stale: true }
+        : { account: { id: session.id, name: session.author } }
+    }
+    if (
+      identity.value.nick !== session.author ||
+      identity.value.id !== session.id ||
+      (identity.value.companyId && identity.value.companyId !== session.companyId)
+    ) {
+      await orca.secrets.set(
+        connectionKey,
+        JSON.stringify({
+          id: identity.value.id,
+          author: identity.value.nick,
+          token: session.token,
+          ...(identity.value.companyId ? { companyId: identity.value.companyId } : {})
+        })
+      )
+    }
+    return { account: { id: identity.value.id, name: identity.value.nick } }
   })
 
   orca.panels.handle('connect', async (payload) => {
@@ -94,7 +119,12 @@ export default function activate(orca: PluginWorkerOrcaApi): void {
     const account = { id: identity.value.id, name: identity.value.nick }
     await orca.secrets.set(
       connectionKey,
-      JSON.stringify({ id: account.id, author: account.name, token })
+      JSON.stringify({
+        id: account.id,
+        author: account.name,
+        token,
+        ...(identity.value.companyId ? { companyId: identity.value.companyId } : {})
+      })
     )
     imagePreview.clear()
     todos.clear()
@@ -112,8 +142,8 @@ export default function activate(orca: PluginWorkerOrcaApi): void {
     return { ok: true }
   })
 
-  withSession('projects', z.object({}), async (_input, { author, token }) =>
-    listTapdProjects(author, token)
+  withSession('projects', z.object({}), async (_input, { author, token, companyId }) =>
+    listTapdProjects(author, token, companyId)
   )
 
   withSession('item', task, (input, session) =>

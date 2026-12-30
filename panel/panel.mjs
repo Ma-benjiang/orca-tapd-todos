@@ -1,19 +1,22 @@
 import {
   announce,
+  avatarInitial,
   byId,
   copyText,
   externalLink,
   field,
   formatObjectId,
+  isOverdue,
   kinds,
   node,
   on,
   openExternal,
+  priorityTone,
   request,
   richText,
-  row,
   run,
   statusText,
+  statusTone,
   submit,
   tapd,
   view
@@ -21,7 +24,6 @@ import {
 import { createTodoView } from './todos.mjs'
 
 let account = null
-let projects = []
 let task = null
 let detailContext = null
 let relatedTasks = null
@@ -29,54 +31,77 @@ let todosDirty = false
 let statusMenu = null
 let selectedStatus = ''
 let commentPage = 0
+let commentCount = 0
 let copyResetTimer = null
+let currentScreen = 'connection'
 
 const ref = () => ({ projectId: detailContext.project.id, kind: detailContext.kind, id: task.id })
-const todoView = createTodoView((item) =>
-  void run(() =>
-    openDetail(item.id, {
-      project: item.project,
-      kind: item.kind,
-      typeLabel: item.typeLabel
-    })
-  )
+
+function updateTopbar(screen, { title = 'TAPD 待办', count = null, canBack = false } = {}) {
+  currentScreen = screen
+  byId('topbar-title').textContent = title
+  const countBadge = byId('topbar-count')
+  countBadge.textContent = count == null ? '' : String(count)
+  countBadge.hidden = count == null || screen !== 'todos'
+  byId('topbar-back').hidden = !canBack
+  byId('refresh-todos').hidden = screen !== 'todos'
+  byId('external').hidden = screen !== 'detail'
+  byId('settings-button').hidden = !account || screen === 'connection'
+}
+
+const todoView = createTodoView(
+  (item) =>
+    void run(() =>
+      openDetail(item.id, {
+        project: item.project,
+        kind: item.kind,
+        typeLabel: item.typeLabel
+      })
+    ),
+  (count) => {
+    if (currentScreen === 'todos') {
+      const badge = byId('topbar-count')
+      badge.textContent = count == null ? '' : String(count)
+      badge.hidden = count == null
+    }
+  },
+  () => {
+    account = null
+    todoView.reset()
+    connectionView(true)
+  }
 )
 
 function showTodos(refresh = false) {
-  todoView.show(projects, refresh)
+  updateTopbar('todos', { title: '我的待办', canBack: false })
+  todoView.show(refresh)
 }
 
-function connectionView() {
+function connectionView(stale = false) {
   const connected = Boolean(account)
   const status = byId('connection-status')
-  status.textContent = connected ? '已连接' : '未连接'
+  status.textContent = connected ? '已连接' : stale ? '令牌失效' : '未连接'
   status.dataset.connected = String(connected)
+  status.dataset.stale = String(stale && !connected)
   const accountLabel = byId('account')
-  accountLabel.textContent = account ? `当前账号 ${account.name}` : ''
-  accountLabel.hidden = !connected
+  accountLabel.textContent = account
+    ? `当前账号 · ${account.name}`
+    : stale
+      ? '已保存的 TAPD 令牌无效或已过期，请重新验证。'
+      : ''
+  accountLabel.hidden = !accountLabel.textContent
   byId('connection-token').placeholder = connected ? '粘贴新的个人访问令牌' : '粘贴个人访问令牌'
   byId('disconnect').hidden = !connected
   byId('connection-back').hidden = !connected
+  updateTopbar('connection', { title: '连接设置', canBack: connected })
   view('connection')
+  if (stale) {
+    announce('TAPD 令牌已失效，请重新验证。', 'error')
+  }
 }
 
 async function loadTodos(refresh = false) {
-  projects = await tapd('projects')
   showTodos(refresh)
-}
-
-function taskMetadata(item, itemKind) {
-  const values = [
-    statusText(itemKind, item),
-    item.assignee || '未分配',
-    item.priority,
-    item.modified
-  ].filter(Boolean)
-  const element = node('div', '', 'bar muted')
-  element.append(
-    ...values.map((value, index) => node('span', value, index === 0 && item.status ? 'pill' : ''))
-  )
-  return element
 }
 
 function closeStatusPicker() {
@@ -128,8 +153,9 @@ function buildUserPicker(fieldDef, members) {
   function renderChips() {
     chips.replaceChildren(
       ...selected.map((nick) => {
+        const display = memberLabels.get(nick) ?? nick
         const chip = node('span', '', 'user-chip')
-        chip.append(node('span', memberLabels.get(nick) ?? nick))
+        chip.append(node('span', avatarInitial(display), 'avatar-dot'), node('span', display))
         const remove = node('button', '×', 'user-chip-remove')
         remove.type = 'button'
         remove.setAttribute('aria-label', `移除 ${nick}`)
@@ -172,7 +198,9 @@ function buildUserPicker(fieldDef, members) {
       dropdown.replaceChildren(
         node(
           'p',
-          members.length ? '没有匹配的成员，按回车可直接添加输入内容。' : '未获取到成员列表，可输入账号后按回车添加。',
+          members.length
+            ? '没有匹配的成员，按回车可直接添加输入内容。'
+            : '未获取到成员列表，可输入账号后按回车添加。',
           'muted user-picker-empty'
         )
       )
@@ -181,12 +209,15 @@ function buildUserPicker(fieldDef, members) {
     dropdown.replaceChildren(
       ...matches.map(({ nick, name }) => {
         const isSelected = selected.includes(nick)
+        const display = name && name !== nick ? `${name} (${nick})` : nick
         const option = node('button', '', `user-option${isSelected ? ' is-selected' : ''}`)
         option.type = 'button'
-        option.append(
-          node('span', name && name !== nick ? `${name} (${nick})` : nick),
-          node('span', isSelected ? '✓' : '', 'muted')
+        const main = node('span', '', 'user-option-main')
+        main.append(
+          node('span', avatarInitial(name || nick), 'avatar-dot'),
+          node('span', display, 'user-option-name')
         )
+        option.append(main, node('span', isSelected ? '✓' : '', 'muted'))
         option.addEventListener('mousedown', (event) => {
           event.preventDefault()
         })
@@ -214,6 +245,7 @@ function buildUserPicker(fieldDef, members) {
   })
   search.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      event.stopPropagation()
       dropdown.hidden = true
       return
     }
@@ -376,19 +408,26 @@ function renderStatusPicker() {
   const currentPill = node('button', '', 'status-pill is-current')
   currentPill.type = 'button'
   currentPill.disabled = true
-  currentPill.append(
-    node('span', statusMenu.currentLabel),
-    node('span', '(当前)', 'status-pill-tag')
-  )
+  const currentMain = node('span', '', 'status-pill-main')
+  const currentDot = node('span', '', 'status-dot')
+  currentDot.dataset.tone = statusTone(statusMenu.currentLabel)
+  currentMain.append(currentDot, node('span', statusMenu.currentLabel))
+  currentPill.append(currentMain, node('span', '(当前)', 'status-pill-tag'))
+
   const optionPills = statusMenu.options.map(({ id, label }) => {
-    const pill = node('button', '', 'status-pill')
+    const isSelected = selectedStatus === id
+    const pill = node('button', '', `status-pill${isSelected ? ' is-selected' : ''}`)
     pill.type = 'button'
     pill.setAttribute('role', 'radio')
-    pill.setAttribute('aria-checked', String(selectedStatus === id))
-    if (selectedStatus === id) {
-      pill.classList.add('is-selected')
+    pill.setAttribute('aria-checked', String(isSelected))
+    const main = node('span', '', 'status-pill-main')
+    const dot = node('span', '', 'status-dot')
+    dot.dataset.tone = statusTone(label)
+    main.append(dot, node('span', label))
+    pill.append(main)
+    if (isSelected) {
+      pill.append(node('span', '✓'))
     }
-    pill.append(node('span', label))
     pill.addEventListener('click', () => {
       if (selectedStatus === id) return
       selectedStatus = id
@@ -422,6 +461,16 @@ async function toggleStatusPicker() {
   }
 }
 
+function buildProgressNode(percent) {
+  const wrap = node('span', '', 'prop-progress')
+  const bar = node('span', '', 'prop-progress-bar')
+  const fill = node('span', '', 'prop-progress-fill')
+  fill.style.width = `${Math.max(0, Math.min(100, percent))}%`
+  bar.append(fill)
+  wrap.append(bar, node('span', `${percent}%`, 'muted'))
+  return wrap
+}
+
 function renderTask() {
   const details = task.details ?? {}
   const { project: itemProject, kind: itemKind, typeLabel } = detailContext
@@ -429,65 +478,89 @@ function renderTask() {
     ? typeLabel
     : kinds[typeLabel === 'TASK' ? 'task' : itemKind]
   const objectId = formatObjectId(itemKind, task.id)
-  byId('item-reference').textContent = `${itemProject.name} · ${label}`
+
+  const refEl = byId('item-reference')
+  const typeBadge = node('span', label, 'type-badge')
+  typeBadge.dataset.kind = itemKind
+  refEl.replaceChildren(typeBadge, node('span', itemProject.name))
+
   byId('item-object-id').textContent = objectId
   clearTimeout(copyResetTimer)
-  byId('copy-object-id').textContent = '复制'
+  byId('copy-object-id').classList.remove('is-copied')
+  byId('copy-object-id-text').textContent = '复制'
   byId('item-title').textContent = task.title
+
   const currentStatusLabel = statusText(itemKind, task)
   const badges = []
   if (currentStatusLabel) {
+    const dot = node('span', '', 'status-dot')
+    dot.dataset.tone = statusTone(currentStatusLabel)
     if (itemKind === 'board') {
-      badges.push(node('span', currentStatusLabel, 'pill'))
+      const badge = node('span', '', 'pill')
+      badge.append(dot, node('span', currentStatusLabel))
+      badges.push(badge)
     } else {
-      const trigger = node('button', `${currentStatusLabel} ▾`, 'pill status-trigger')
+      const trigger = node('button', '', 'pill status-trigger')
       trigger.type = 'button'
-      trigger.title = '点击修改状态'
+      trigger.title = '点击流转状态'
       trigger.setAttribute('aria-expanded', 'false')
-      trigger.addEventListener('click', () => void run(toggleStatusPicker))
+      const chevron = node('span', '▾', 'chevron-mini')
+      trigger.append(dot, node('span', currentStatusLabel), chevron)
+      trigger.addEventListener('click', () => void run(toggleStatusPicker, '正在获取可流转状态…'))
       badges.push(trigger)
     }
   }
   if (task.priority) {
-    badges.push(node('span', task.priority, 'pill'))
+    const tone = priorityTone(task.priority)
+    const pri = node('span', task.priority, `pill${tone !== 'normal' ? ` meta-item is-priority-${tone}` : ''}`)
+    badges.push(pri)
   }
   byId('item-badges').replaceChildren(...badges)
   closeStatusPicker()
+
   byId('item-description').replaceChildren(richText(task.description, task.url, itemProject.id))
+
   const relatedStory = details.relatedStoryId
     ? externalLink(`/tapd_fe/${itemProject.id}/story/detail/${details.relatedStoryId}`, task.url)
     : null
   if (relatedStory) {
-    relatedStory.textContent = details.relatedStoryName || `#${details.relatedStoryId}`
+    relatedStory.textContent = `${details.relatedStoryName || `#${details.relatedStoryId}`} ↗`
     relatedStory.title = details.relatedStoryName
       ? `${details.relatedStoryName} (#${details.relatedStoryId})`
       : `#${details.relatedStoryId}`
   }
-  const objectIdValue = node('code', objectId, 'object-id')
+
+  const dueValue = details.due
+    ? node(
+        'span',
+        details.due,
+        isOverdue(details.due) && statusTone(currentStatusLabel) !== 'done' ? 'meta-item is-overdue' : ''
+      )
+    : null
+
   const properties = [
-    ['对象 ID', objectIdValue],
-    ['负责人', task.assignee || '未分配'],
-    ['创建人', task.creator],
-    ['开发人员', details.developer],
-    ['所属模块', details.module],
-    [itemKind === 'story' ? '父需求' : '关联需求', relatedStory],
-    ['发布计划', details.releaseName || details.releaseId],
-    ['迭代', details.iterationName || details.iterationId],
-    ['进度', details.progress == null ? null : `${details.progress}%`],
-    ['预计开始', details.begin],
-    ['预计结束', details.due],
-    ['完成时间', details.completed],
-    ['创建时间', details.created],
-    ['最近更新', task.modified],
-    ['预估工时', details.effort],
-    ['完成工时', details.completedEffort],
-    ['剩余工时', details.remainingEffort]
+    ['负责人', task.assignee || '未分配', false],
+    ['创建人', task.creator, false],
+    ['开发人员', details.developer, false],
+    ['所属模块', details.module, false],
+    ['迭代', details.iterationName || details.iterationId, false],
+    ['发布计划', details.releaseName || details.releaseId, false],
+    [itemKind === 'story' ? '父需求' : '关联需求', relatedStory, true],
+    ['进度', details.progress == null ? null : buildProgressNode(details.progress), false],
+    ['预计开始', details.begin, false],
+    ['预计结束', dueValue, false],
+    ['完成时间', details.completed, false],
+    ['创建时间', details.created, false],
+    ['最近更新', task.modified, false],
+    ['预估工时', details.effort, false],
+    ['完成工时', details.completedEffort, false],
+    ['剩余工时', details.remainingEffort, false]
   ]
   byId('item-metadata').replaceChildren(
     ...properties
       .filter(([, value]) => value != null && value !== '')
-      .map(([name, value]) => {
-        const group = node('div')
+      .map(([name, value, wide]) => {
+        const group = node('div', '', `detail-prop${wide ? ' is-wide' : ''}`)
         const valueNode = node('dd')
         valueNode.append(value instanceof HTMLElement ? value : String(value))
         group.append(node('dt', name), valueNode)
@@ -497,8 +570,7 @@ function renderTask() {
   const labels = byId('item-labels')
   labels.hidden = !task.labels?.length
   labels.replaceChildren(
-    node('span', '标签', 'muted'),
-    ...(task.labels ?? []).map((itemLabel) => node('span', itemLabel, 'pill'))
+    ...(task.labels ?? []).map((itemLabel) => node('span', `# ${itemLabel}`, 'tag-pill'))
   )
 }
 
@@ -513,6 +585,7 @@ function showRelatedTasks() {
   relatedTasks = isStory ? { context: detailContext, storyId: task.id, page: 0, ids: new Set() } : null
   byId('related-tasks').hidden = !isStory
   byId('related-task-results').replaceChildren()
+  byId('related-task-count').hidden = true
   byId('more-related-tasks').hidden = true
   if (isStory) void loadRelatedTasks()
 }
@@ -525,12 +598,40 @@ function addRelatedTask(list, item) {
     kind: 'task',
     parentStory: { id: storyId, context }
   }
-  const taskRow = row(item.title, taskMetadata(item, 'task'), () =>
-    void run(() => openDetail(item.id, taskContext))
-  )
+  const card = node('div', '', 'todo-card')
+  card.tabIndex = 0
+  card.setAttribute('role', 'button')
+  const top = node('div', '', 'todo-card-top')
+  const badge = node('span', '任务', 'type-badge')
+  badge.dataset.kind = 'task'
+  const statusLabel = statusText('task', item)
+  const statusChip = node('span', '', 'status-chip')
+  const dot = node('span', '', 'status-dot')
+  dot.dataset.tone = statusTone(statusLabel)
+  statusChip.append(dot, node('span', statusLabel))
+  top.append(badge, statusChip)
+
+  const title = node('div', item.title, 'todo-card-title')
+  const bottom = node('div', '', 'todo-card-bottom')
+  bottom.append(node('span', item.assignee || '未分配', 'meta-item'))
+  if (item.modified) {
+    bottom.append(node('span', item.modified.slice(0, 10), 'meta-item'))
+  }
+  card.append(top, title, bottom)
+  card.addEventListener('click', () => void run(() => openDetail(item.id, taskContext), '正在加载任务…'))
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      void run(() => openDetail(item.id, taskContext), '正在加载任务…')
+    }
+  })
+
   list.ids.add(item.id)
-  byId('related-task-results').append(taskRow)
-  return taskRow
+  byId('related-task-results').append(card)
+  const countBadge = byId('related-task-count')
+  countBadge.textContent = String(list.ids.size)
+  countBadge.hidden = false
+  return card
 }
 
 async function loadRelatedTasks() {
@@ -550,13 +651,13 @@ async function loadRelatedTasks() {
       addRelatedTask(list, item)
     }
     list.page = page
-    relatedTaskStatus(list.ids.size ? '' : '暂无关联任务。')
+    relatedTaskStatus(list.ids.size ? '' : '暂无关联任务')
     more.textContent = '加载更多任务'
     more.hidden = !result.hasMore
   } catch {
     if (list !== relatedTasks) return
 
-    relatedTaskStatus('无法加载关联任务。')
+    relatedTaskStatus('无法加载关联任务')
     more.textContent = '重试'
     more.hidden = false
   } finally {
@@ -569,19 +670,28 @@ async function loadComments(reset) {
   const result = await tapd('comments', { ...ref(), page })
   const comments = result.items.map(({ author, created, body }) => {
     const article = node('article', '', 'comment stack compact')
+    const head = node('div', '', 'comment-head')
+    const authorWrap = node('span', '', 'comment-author')
+    authorWrap.append(node('span', avatarInitial(author), 'avatar-dot'), node('span', author))
+    head.append(authorWrap, node('small', created))
     const content = node('div', '', 'detail-content')
     content.append(richText(body, task.url, detailContext.project.id, '暂无评论内容。'))
-    article.append(node('small', `${author} · ${created}`), content)
+    article.append(head, content)
     return article
   })
   if (reset) {
+    commentCount = comments.length
     byId('comments').replaceChildren(...comments)
     if (!comments.length) {
       byId('comments').append(node('p', '暂无评论', 'muted'))
     }
   } else {
+    commentCount += comments.length
     byId('comments').append(...comments)
   }
+  const badge = byId('comments-count')
+  badge.textContent = String(commentCount)
+  badge.hidden = commentCount === 0
   commentPage = page
   byId('more-comments').hidden = !result.hasMore
 }
@@ -600,10 +710,15 @@ async function openDetail(id, context) {
   task = loaded
   renderTask()
   byId('comments').replaceChildren()
+  byId('comments-count').hidden = true
   byId('more-comments').hidden = true
   byId('comments-section').hidden = board
   byId('detail-back').textContent = context.parentStory ? '← 需求详情' : '← 我的待办'
   todoView.pause()
+  updateTopbar('detail', {
+    title: context.parentStory ? '任务详情' : '待办详情',
+    canBack: true
+  })
   view('detail')
   showRelatedTasks()
   if (!board) {
@@ -615,10 +730,36 @@ async function openDetail(id, context) {
   }
 }
 
+function goBack() {
+  if (currentScreen === 'connection') {
+    if (!account) return
+    announce('')
+    showTodos()
+    return
+  }
+  if (currentScreen === 'detail') {
+    void run(async () => {
+      const { parentStory } = detailContext
+      if (parentStory) {
+        await openDetail(parentStory.id, parentStory.context)
+        return
+      }
+      showTodos(todosDirty)
+      todosDirty = false
+    })
+  }
+}
+
+on('topbar-back', goBack)
+on('detail-back', goBack)
 on('settings-button', () => {
   announce('')
   todoView.pause()
   connectionView()
+})
+on('toggle-token-visibility', () => {
+  const input = byId('connection-token')
+  input.type = input.type === 'password' ? 'text' : 'password'
 })
 on('get-token', async (event) => {
   event.preventDefault()
@@ -627,14 +768,7 @@ on('get-token', async (event) => {
     '无法打开 TAPD。请在浏览器进入「我的设置 → 个人访问令牌」。'
   )
 })
-on('connection-back', () => {
-  announce('')
-  if (projects.length) {
-    showTodos()
-  } else {
-    void run(() => loadTodos())
-  }
-})
+on('connection-back', goBack)
 on(
   'disconnect',
   () =>
@@ -643,11 +777,9 @@ on(
       todoView.reset()
       todosDirty = false
       account = null
-      projects = []
       task = null
       detailContext = null
       relatedTasks = null
-      byId('settings-button').hidden = true
       connectionView()
       announce('已断开 TAPD 连接。')
     })
@@ -660,9 +792,9 @@ submit(
     account = await tapd('connect', { token })
     todoView.reset()
     todosDirty = false
-    byId('settings-button').hidden = false
     try {
       await loadTodos(true)
+      announce('TAPD 已连接', 'success')
     } catch {
       connectionView()
       announce('令牌已保存，目前无法获取项目。', 'error')
@@ -670,28 +802,15 @@ submit(
   },
   '正在验证 TAPD 连接…'
 )
-on('refresh-todos', () =>
-  void run(async () => {
-    projects = await tapd('projects')
-    todoView.refresh(projects)
-    todosDirty = false
-  })
-)
+on('refresh-todos', () => {
+  todoView.refresh()
+  todosDirty = false
+})
 on('more-related-tasks', () => void loadRelatedTasks())
-on(
-  'detail-back',
-  () =>
-    void run(async () => {
-      const { parentStory } = detailContext
-      if (parentStory) {
-        await openDetail(parentStory.id, parentStory.context)
-        return
-      }
-      showTodos(todosDirty)
-      todosDirty = false
-    })
-)
+on('external', () => void openExternal(task.url, '无法打开 TAPD 链接。'))
 on('status-cancel', closeStatusPicker)
+on('status-close-x', closeStatusPicker)
+
 submit(
   'status-form',
   async (form) => {
@@ -722,7 +841,7 @@ submit(
         }
       }
       if (fieldDef.required && !value) {
-        announce(`请填写必填项：${fieldDef.label}。`, 'error')
+        announce(`请填写必填项：${fieldDef.label}`, 'error')
         return
       }
       if (fieldDef.isComment) {
@@ -743,35 +862,63 @@ submit(
     if (comment && detailContext.kind !== 'board') {
       await loadComments(true).catch(() => {})
     }
-    announce('状态已更新。')
+    announce('状态已更新', 'success')
   },
-  '正在更新状态…'
+  '正在流转状态…'
 )
-on('external', () => void openExternal(task.url, '无法打开 TAPD 链接。'))
+
 on('copy-object-id', async () => {
   if (!task?.id || !detailContext) return
   const objectId = formatObjectId(detailContext.kind, task.id)
   const copied = await copyText(objectId)
   if (copied) {
     const copyButton = byId('copy-object-id')
-    copyButton.textContent = '已复制'
+    copyButton.classList.add('is-copied')
+    byId('copy-object-id-text').textContent = '已复制'
     clearTimeout(copyResetTimer)
     copyResetTimer = setTimeout(() => {
-      copyButton.textContent = '复制'
+      copyButton.classList.remove('is-copied')
+      byId('copy-object-id-text').textContent = '复制'
     }, 1500)
-    announce(`已复制对象 ID：${objectId}`)
+    announce(`已复制 ${objectId}`, 'success')
   } else {
     announce('复制失败，请手动选中对象 ID 复制。', 'error')
   }
 })
 on('more-comments', () => void run(() => loadComments(false)))
 
-connectionView()
+// Keyboard shortcuts: Esc to close/back, '/' to search in todos
+document.addEventListener('keydown', (event) => {
+  const tag = document.activeElement?.tagName
+  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+  if (event.key === 'Escape') {
+    if (currentScreen === 'detail' && !byId('status-form').hidden) {
+      closeStatusPicker()
+      return
+    }
+    if (currentScreen === 'detail' || (currentScreen === 'connection' && account)) {
+      goBack()
+    }
+    return
+  }
+  if (event.key === '/' && !isTyping && currentScreen === 'todos') {
+    event.preventDefault()
+    todoView.focusSearch()
+  }
+})
+
+// Boot into a neutral loading state to avoid flashing "未连接" before session check resolves.
+updateTopbar('todos', { title: '我的待办', canBack: false })
+view('todos')
+byId('todo-skeleton').hidden = false
+
 void run(async () => {
-  account = (await request('connection')).account
-  byId('settings-button').hidden = !account
+  const connection = await request('connection')
+  account = connection.account
   if (account) {
-    connectionView()
     await loadTodos()
+  } else {
+    byId('todo-skeleton').hidden = true
+    connectionView(Boolean(connection.stale))
   }
 })

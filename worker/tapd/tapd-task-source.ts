@@ -17,7 +17,17 @@ import { tapdGet } from './tapd-api'
 const WEB = 'https://www.tapd.cn/'
 const PAGE_SIZE = 30
 const tapdProjectId = z.union([tapdId, z.number().int().positive().max(Number.MAX_SAFE_INTEGER)])
-const identitySchema = z.object({ id: tapdId, nick: z.string().trim().min(1).max(200) })
+const identitySchema = z
+  .object({
+    id: tapdId,
+    nick: z.string().trim().min(1).max(200),
+    current_company_id: tapdProjectId.nullish().catch(undefined)
+  })
+  .transform(({ id, nick, current_company_id }) => ({
+    id,
+    nick,
+    ...(current_company_id != null ? { companyId: String(current_company_id) } : {})
+  }))
 const namedEntitySchema = z.object({
   id: tapdProjectId,
   name: z.string().trim().min(1).max(4000)
@@ -67,13 +77,22 @@ export async function identifyTapdConnection(
 
 export async function listTapdProjects(
   nick: string,
-  token: string
+  token: string,
+  companyId?: string
 ): Promise<ExternalTaskResult<TapdProject[]>> {
-  const result = await tapdGet(
-    'workspaces/user_participant_projects',
-    new URLSearchParams({ nick }),
-    token
-  )
+  let resolvedCompanyId = companyId
+  if (!resolvedCompanyId) {
+    const identity = await identifyTapdConnection(token)
+    if (!identity.ok) {
+      return identity
+    }
+    resolvedCompanyId = identity.value.companyId
+  }
+  const params = new URLSearchParams({ nick })
+  if (resolvedCompanyId) {
+    params.set('company_id', resolvedCompanyId)
+  }
+  const result = await tapdGet('workspaces/user_participant_projects', params, token)
   if (!result.ok) {
     return result
   }

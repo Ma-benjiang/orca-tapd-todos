@@ -8,16 +8,59 @@ const objectIdPrefixes = { story: 'R', bug: 'B', task: 'T', board: '' }
 export function formatObjectId(kind, id) {
   return `TAPD-${objectIdPrefixes[kind] ?? ''}${id}`
 }
+
+export function statusTone(text) {
+  const value = (text ?? '').toLocaleLowerCase()
+  if (/完成|关闭|已解决|已拒绝|done|closed|resolved|rejected/.test(value)) return 'done'
+  if (/进行|开发|设计|修复|处理|实现|progress|developing|in_progress|fixing/.test(value)) return 'active'
+  if (/待测试|验证|阻塞|挂起|暂停|阻塞|verify|testing|blocked|pending/.test(value)) return 'warn'
+  return 'neutral'
+}
+
+export function priorityTone(priority) {
+  const value = (priority ?? '').toLocaleLowerCase()
+  if (/紧急|urgent|fatal|致命/.test(value)) return 'urgent'
+  if (/高|high|严重|serious/.test(value)) return 'high'
+  return 'normal'
+}
+
+export function avatarInitial(name) {
+  const text = (name ?? '').trim()
+  if (!text) return '?'
+  return Array.from(text)[0].toLocaleUpperCase()
+}
+
+export function isOverdue(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return false
+  const today = new Date().toISOString().slice(0, 10)
+  return dateStr.slice(0, 10) < today
+}
+
 const statusLabels = {
   task: { open: '未开始', progressing: '进行中', done: '已完成' },
   board: { open: '未完成', done: '已完成' }
 }
 const panel = byId('panel')
 const notice = byId('notice')
+let toastTimer = null
 
-export function announce(message, tone = 'normal') {
+export function announce(message, tone = 'normal', durationMs) {
+  clearTimeout(toastTimer)
+  if (!message) {
+    notice.classList.remove('is-visible')
+    notice.textContent = ''
+    notice.dataset.tone = 'normal'
+    return
+  }
   notice.textContent = message
   notice.dataset.tone = tone
+  notice.classList.add('is-visible')
+  const timeout = durationMs ?? (tone === 'success' || tone === 'normal' ? 2200 : tone === 'error' ? 4500 : 0)
+  if (timeout > 0) {
+    toastTimer = setTimeout(() => {
+      notice.classList.remove('is-visible')
+    }, timeout)
+  }
 }
 
 export function view(id) {
@@ -53,7 +96,7 @@ export async function tapd(name, input) {
   return result.value
 }
 
-export async function run(action, loading = '加载中…') {
+export async function run(action, loading = '') {
   if (panel.inert) {
     return
   }
@@ -61,7 +104,9 @@ export async function run(action, loading = '加载中…') {
   panel.setAttribute('aria-busy', 'true')
   const settings = byId('settings-button')
   settings.disabled = true
-  announce(loading, 'loading')
+  if (loading) {
+    announce(loading, 'loading', 0)
+  }
   try {
     await action()
     if (notice.dataset.tone === 'loading') {
@@ -288,12 +333,6 @@ export function richText(content, baseUrl, projectId, empty = '暂无描述。')
   return template.content.childElementCount
     ? result
     : node('p', result.textContent, 'text-block')
-}
-
-export function row(title, metadata, onClick) {
-  const element = button('', onClick, 'row')
-  element.append(node('strong', title), metadata)
-  return element
 }
 
 export function on(id, callback, event = 'click') {
